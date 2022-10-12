@@ -1,0 +1,19 @@
+#+AUTHOR: Kostas Zorbadelos (kzorba AT nixly DOT net)
+
+* bgp-te-tool Documentation
+
+This wiki contains the documentation of the bgp-te-tool. The tool is demonstrated in a LAB router topology utilizing docker containers.
+
+** LAB topology
+
+[[./images/lab_topology.png]]
+
+** Design ideas
+
+** Requirements / Dependencies
+
+** LAB usage
+
+** BGP communities reference
+
+** Implementation Details
