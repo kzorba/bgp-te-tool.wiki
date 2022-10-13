@@ -6,7 +6,11 @@ This wiki contains the documentation of the bgp-te-tool. The tool is demonstrate
 
 ** LAB topology
 
-[[./images/lab_topology.png]]
+[[/images/lab_topology.png]]
+
+
+
+[[https://github.com/kzorba/bgp-te-tool/wiki/images/lab_ref.pdf][LAB reference in pdf]]
 
 ** Design ideas
 
