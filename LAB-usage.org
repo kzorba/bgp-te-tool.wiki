@@ -1,0 +1,1072 @@
+* LAB control script
+The lab is controlled by a script, =labctl.sh= located in the main directory of the repository after you clone it. All commands should be issued from within the parent repository directory.
+
+Here are the various options of =labctl.sh=
+
+#+BEGIN_SRC
+kzorba@lab-holonet01:~/WorkingArea/bgp-te-tool$ ./labctl.sh help
+Usage: ./labctl.sh command
+
+Available commands:
+  build: build the Docker images (salt master and proxy minion plus gobgp)
+  stop: stop the lab using docker-compose and clean up local volumes
+  status: docker ps plus Juniper routers check
+  ---
+  refresh: update all lab containers via docker-compose
+  vmx-license-install: install a vmx license to the vmx containers
+  router-check: check proper startup of Juniper routers in the topology
+  load-data: load data in sources of truth (netbox, peering-manager)
+  start-routers: start the router containers (Juniper vMX)
+  start-salt: start salt containers (master and proxies)
+  start-sot: start the sources of truth (netbox, peering-manager)
+  start-peers: start the emulated gobgp peers in topology
+  stop-routers: stop the router containers (Juniper vMX)
+  stop-salt: stop salt containers (master and proxies)
+  stop-sot: stop the sources of truth (netbox, peering-manager)
+  stop-peers: remove all (go)bgp speakers from the topology
+#+END_SRC
+
+* Build Docker images
+Before the lab can be started, the relevant docker images need to be built. This is done via the =labctl.sh= script
+
+#+BEGIN_SRC
+kzorba:~/WorkingArea/bgp-te-tool ☀ main
+❯ ./labctl.sh build
+==> Building docker images for salt and gobgp
+*
+* docker build -t kzorba/salt-master:focal-salt_3002-napalm_3.4.1p1 -f Dockerfile.salt-master .
+*
+Sending build context to Docker daemon    896kB
+...
+Successfully built 405aae6d7e89
+Successfully tagged kzorba/salt-master:focal-salt_3002-napalm_3.4.1p1
+*
+* docker build -t kzorba/salt-proxy-minion:focal-salt_3002-napalm_3.4.1p1 -f Dockerfile.salt-proxy-minion .
+*
+Sending build context to Docker daemon    896kB
+Step 1/13 : FROM phusion/baseimage:focal-1.2.0
+...
+Successfully built 89fa324e67da
+Successfully tagged kzorba/salt-proxy-minion:focal-salt_3002-napalm_3.4.1p1
+*
+* docker build -t kzorba/gobgp -f Dockerfile.gobgp .
+*
+Sending build context to Docker daemon    896kB
+Step 1/25 : FROM phusion/baseimage:focal-1.2.0
+...
+---> f571d8451a83
+Successfully built f571d8451a83
+Successfully tagged kzorba/gobgp:latest
+==> Done
+#+END_SRC
+
+This process builds 3 images, one for a bgp speaker (based on gobgp) one for the salt master and one for the salt proxy minion. The exact versions of the software packaged are fixed and are not the latest ones so as to ensure proper lab functioning.
+
+Here are the relevant images created after the build
+
+#+BEGIN_SRC
+kzorba:~/WorkingArea/bgp-te-tool ☀ main
+❯ docker images
+REPOSITORY                 TAG                              IMAGE ID       CREATED          SIZE
+kzorba/gobgp               latest                           f571d8451a83   9 minutes ago    270MB
+kzorba/salt-proxy-minion   focal-salt_3002-napalm_3.4.1p1   89fa324e67da   10 minutes ago   822MB
+kzorba/salt-master         focal-salt_3002-napalm_3.4.1p1   405aae6d7e89   12 minutes ago   877MB
+phusion/baseimage          focal-1.2.0                      99244e721357   7 months ago     225MB
+#+END_SRC
+
+
+* Start the LAB
+vMX router startup is a bit long process and since we need to create 3 routers for our topology we will start and initialize the lab in steps, ensuring that each individual step  finishes properly before going to the next one. We use =labctl.sh= in all steps.
+
+** 1. vMX routers
+This is the most time consuming step in the lab startup and we need to make sure the routers are properly up and initialized before we proceed.
+You will need to place a valid junos image in =juniper-vmx/= directory and also a license (although vMX worked for the purposes of the lab even without a license in my environment)
+
+#+BEGIN_SRC
+kzorba@lab-holonet01:~/WorkingArea/bgp-te-tool$ ls -al juniper-vmx/
+total 1346508
+drwxrwxr-x  2 kzorba kzorba       4096 Oct 10 14:56 .
+drwxrwxr-x 14 kzorba kzorba       4096 Oct 17 15:13 ..
+-rwxrwxr-x  1 kzorba kzorba        842 Oct 10 14:54 getpass.sh
+-rw-rw-r--  1 kzorba kzorba        734 Oct 10 14:54 id_rsa.pub
+-rw-r--r--  1 kzorba kzorba 1378746368 Oct  6 15:50 junos-vmx-x86-64-19.4R3-S6.1.qcow2
+                                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+lrwxrwxrwx  1 kzorba kzorba         27 Oct  6 15:50 license.txt -> vMX_10G_Premium_license.txt
+-rw-rw-r--  1 kzorba kzorba       1835 Oct  6 15:50 vMX_10G_Premium_license.txt
+-rw-rw-r--  1 kzorba kzorba      18839 Oct 10 14:54 vmx1-lab.conf
+-rw-rw-r--  1 kzorba kzorba      15182 Oct 10 14:54 vmx2-lab.conf
+-rw-rw-r--  1 kzorba kzorba      15788 Oct 10 14:54 vmx3-lab.conf
+kzorba@lab-holonet01:~/WorkingArea/bgp-te-tool$
+#+END_SRC
+
+Start the routers in the topology using =labctl.sh=
+
+#+BEGIN_SRC
+kzorba@lab-holonet01:~/WorkingArea/bgp-te-tool$ ./labctl.sh start-routers
+==> Starting routers...
+==> Check status with ./labctl.sh router-check
+Creating network "000_management" with driver "bridge"
+Creating network "001_peerings" with driver "bridge"
+Creating network "002_vnet1-p2p" with driver "bridge"
+Creating network "004_vnet3-p2p" with driver "bridge"
+Creating network "003_vnet2-p2p" with driver "bridge"
+Creating vmx1-lab ... done
+Creating vmx3-lab ... done
+Creating vmx2-lab ... done
+kzorba@lab-holonet01:~/WorkingArea/bgp-te-tool$
+#+END_SRC
+
+Router startup is a process that can take many minutes depending on the hardware.
+We can check realtime the logs of each individual vMX router using the command =docker logs -f=. A successful startup of a router can be seen in the docker logs after some time and looks like the following
+
+#+BEGIN_SRC
+kzorba@lab-holonet01:~$ docker logs -f vmx1-lab
+...
+FIPS Self-tests for AES-GCM Decrypt:PASSED
+FIPS Self-tests for SHA-1:PASSED
+FIPS Self-tests for HMAC-SHA-1:PASSED
+FIPS Self-tests for SHA-2-256:PASSED
+FIPS Self-tests for HMAC-SHA-2-256:PASSED
+FIPS Self-tests for RSA Encrypt/Decrypt:PASSED
+FIPS Self-tests for RSA Sign/Verify:PASSED
+
+RPIO: FIPS:handle_command:RIOT/RPIO received FIPS command
+
+HOSTIF: Accepted connectionRUNTIME: Detected port 0 status changed to UP
+
+RUNTIME: Detected port 1 status changed to UP
+
+RUNTIME: Detected port 2 status changed to UP
+#+END_SRC
+
+To avoid looking continuously in the router logs, an easier check is implemented via =labctl.sh=. Look for the string =ready= in the end of the line for each router.
+
+#+BEGIN_SRC
+kzorba@lab-holonet01:~/WorkingArea/bgp-te-tool$ ./labctl.sh router-check
+vMX vmx2-lab (v4:172.18.0.12 v6:fd00::12) 19.4R3 eekie9Uaseir6xee8uuhah3e        ready
+vMX vmx3-lab (v4:172.18.0.13 v6:fd00::13) 19.4R3 shee1ohhahPhaekeDoShahha        ready
+vMX vmx1-lab (v4:172.18.0.11 v6:fd00::11) 19.4R3 Lipae9AhqueeGhaf4ioPiet8        ready
+#+END_SRC
+
+For troubleshooting any problems or extra directions on requirements and JunOS images, have a look at the documentation of [[https://github.com/Juniper/OpenJNPR-Container-vMX][OpenJNPR-Container-vMX]].
+
+*Note:* In my development environment running Arch linux I had to issue the command =start-routers= twice, since the first time routers failed to start due to loop mount filesystem capability missing or loading the module later.
+
+** 2. Sources of Truth
+As a next step, we need to start and initialize the sources of truth, which are actually the database systems we use in the tool to store the intended network state. The IPAM functionality of NETBOX is used to store the BGP announcement prefixes and Peering Manager is used to store all the details of the BGP peerings with third parties. The lab repository contains embedded versions of peering manager and netbox ready to be run as docker containers and introduced in the lab topology.
+
+*Note:* If you use =labctl.sh stop= and afterwards you restart the lab, could be that some containers will not start properly. In this case use =labctl.sh refresh=.
+
+#+BEGIN_SRC
+kzorba@lab-holonet01:~/WorkingArea/bgp-te-tool$ ./labctl.sh start-sot
+==> Starting netbox...
+Creating network "netbox-docker_default" with the default driver
+Creating volume "netbox-docker_netbox-media-files" with local driver
+Creating volume "netbox-docker_netbox-postgres-data" with local driver
+Creating volume "netbox-docker_netbox-redis-data" with local driver
+Creating netbox-docker_redis_1       ... done
+Creating netbox-docker_postgres_1    ... done
+Creating netbox-docker_redis-cache_1         ... done
+Creating netbox-docker_netbox-worker_1       ... done
+Creating netbox-docker_netbox-housekeeping_1 ... done
+Creating netbox-docker_netbox_1              ... done
+==> Starting peering-manager...
+Creating network "peering-manager-docker_default" with the default driver
+Creating volume "peering-manager-docker_peering-manager-data" with local driver
+Creating volume "peering-manager-docker_peering-manager-redis" with local driver
+Creating peering-manager-docker_redis_1    ... done
+Creating peering-manager-docker_postgres_1 ... done
+Creating peering-manager-docker_peering-manager-worker_1 ... done
+Creating peering-manager-docker_peering-manager_1        ... done
+kzorba@lab-holonet01:~/WorkingArea/bgp-te-tool$
+#+END_SRC
+
+We can always monitor the startup of individual docker containers using =docker logs -f= to check the startup of Peering Manager and NETBOX. It might take a few minutes for the systems to start.
+
+#+BEGIN_SRC
+kzorba@lab-holonet01:~/WorkingArea/bgp-te-tool$ docker logs -f netbox-docker_netbox_1
+...
+▶️  Running the startup script /opt/netbox/startup_scripts/420_providers.py
+▶️  Running the startup script /opt/netbox/startup_scripts/440_circuit_types.py
+▶️  Running the startup script /opt/netbox/startup_scripts/450_circuits.py
+✅ Initialisation is done.
+⏳ Waiting for control socket to be created... (1/10)
+2022/10/17 16:04:22 [warn] 6#6 Unit is running unprivileged, then it cannot use arbitrary user and group.
+2022/10/17 16:04:22 [info] 6#6 unit started
+2022/10/17 16:04:22 [info] 19#19 discovery started
+2022/10/17 16:04:22 [notice] 19#19 module: python 3.9.5 "/usr/lib/unit/modules/python3.unit.so"
+2022/10/17 16:04:22 [info] 6#6 controller started
+2022/10/17 16:04:22 [notice] 6#6 process 19 exited with code 0
+2022/10/17 16:04:22 [info] 21#21 router started
+2022/10/17 16:04:22 [info] 21#21 OpenSSL 1.1.1n  15 Mar 2022, 101010ef
+⚙️ Applying configuration from /etc/unit/nginx-unit.json
+2022/10/17 16:04:23 [info] 25#25 "netbox" application started
+✅ Unit configuration loaded successfully
+2022/10/17 16:04:27 [notice] 6#6 process 17 exited with code 0
+#+END_SRC
+
+#+BEGIN_SRC
+kzorba@lab-holonet01:~/WorkingArea/bgp-te-tool$ docker logs -f peering-manager-docker_peering-manager_1
+...
+▶️  Running the startup script /opt/peering-manager/startup_scripts/000_users.py
+▶️  Running the startup script /opt/peering-manager/startup_scripts/010_groups.py
+▶️  Running the startup script /opt/peering-manager/startup_scripts/020_tags.py
+⚙️  Loaded config '/etc/peering-manager/config/configuration.py'
+⚙️  Loaded config '/etc/peering-manager/config/extra.py'
+⚙️  Loaded config '/etc/peering-manager/config/logging.py'
+
+0 static files copied to '/opt/peering-manager/static', 300 unmodified.
+✅ Initialisation is done.
+⏳ Waiting for control socket to be created... (1/10)
+2022/10/17 16:01:38 [info] 6#6 unit started
+2022/10/17 16:01:38 [info] 19#19 discovery started
+2022/10/17 16:01:38 [notice] 19#19 module: python 3.9.5 "/usr/lib/unit/modules/python3.unit.so"
+2022/10/17 16:01:38 [info] 6#6 controller started
+2022/10/17 16:01:38 [notice] 6#6 process 19 exited with code 0
+2022/10/17 16:01:38 [info] 21#21 router started
+2022/10/17 16:01:38 [info] 21#21 OpenSSL 1.1.1q  5 Jul 2022, 1010111f
+⚠️  Applying configuration from /etc/unit/nginx-unit.json
+2022/10/17 16:01:39 [info] 25#25 "peeringmanager" application started
+✅ Unit configuration loaded successfully
+2022/10/17 16:01:43 [notice] 6#6 process 17 exited with code 0
+#+END_SRC
+
+At this stage, our routers and sources of truth should be up and running and we can verify the entire lab status with =labctl.sh=
+
+#+BEGIN_SRC
+kzorba@lab-holonet01:~/WorkingArea/bgp-te-tool$ ./labctl.sh status
+CONTAINER ID        IMAGE                                   COMMAND                  CREATED             STATUS              PORTS                                           NAMES
+003bfae9c76c        peeringmanager/peering-manager:v1.6     "/sbin/tini -- /opt/…"   8 minutes ago       Up 8 minutes        0.0.0.0:8080->8080/tcp                          peering-manager-docker_peering-manager_1
+c12b1e6849e9        peeringmanager/peering-manager:v1.6     "/sbin/tini -- /opt/…"   8 minutes ago       Up 8 minutes                                                        peering-manager-docker_peering-manager-worker_1
+1c1ad6173ddb        postgres:14-alpine                      "docker-entrypoint.s…"   8 minutes ago       Up 8 minutes        5432/tcp                                        peering-manager-docker_postgres_1
+bc82cc01056b        redis:6-alpine                          "docker-entrypoint.s…"   8 minutes ago       Up 8 minutes        6379/tcp                                        peering-manager-docker_redis_1
+bc96ddc665e0        netboxcommunity/netbox:v3.2-1.6.1       "/sbin/tini -- /opt/…"   8 minutes ago       Up 8 minutes        0.0.0.0:8000->8080/tcp                          netbox-docker_netbox_1
+c2326e78aed2        netboxcommunity/netbox:v3.2-1.6.1       "/sbin/tini -- /opt/…"   8 minutes ago       Up 8 minutes                                                        netbox-docker_netbox-worker_1
+487fc1dded23        netboxcommunity/netbox:v3.2-1.6.1       "/sbin/tini -- /opt/…"   8 minutes ago       Up 8 minutes                                                        netbox-docker_netbox-housekeeping_1
+6c724e21dee1        postgres:14-alpine                      "docker-entrypoint.s…"   8 minutes ago       Up 8 minutes        5432/tcp                                        netbox-docker_postgres_1
+ebb707be99e9        redis:6-alpine                          "docker-entrypoint.s…"   8 minutes ago       Up 8 minutes        6379/tcp                                        netbox-docker_redis-cache_1
+26ce1f955c3c        redis:6-alpine                          "docker-entrypoint.s…"   8 minutes ago       Up 8 minutes        6379/tcp                                        netbox-docker_redis_1
+e9fadbcd6e96        juniper/openjnpr-container-vmx:bionic   "/launch.sh"             About an hour ago   Up About an hour    0.0.0.0:32837->22/tcp, 0.0.0.0:32836->830/tcp   vmx2-lab
+292cab8671a7        juniper/openjnpr-container-vmx:bionic   "/launch.sh"             About an hour ago   Up About an hour    0.0.0.0:32835->22/tcp, 0.0.0.0:32834->830/tcp   vmx3-lab
+0ed191dbcd20        juniper/openjnpr-container-vmx:bionic   "/launch.sh"             About an hour ago   Up About an hour    0.0.0.0:32839->22/tcp, 0.0.0.0:32838->830/tcp   vmx1-lab
+vMX vmx2-lab (v4:172.18.0.12 v6:fd00::12) 19.4R3 eekie9Uaseir6xee8uuhah3e        ready
+vMX vmx3-lab (v4:172.18.0.13 v6:fd00::13) 19.4R3 shee1ohhahPhaekeDoShahha        ready
+vMX vmx1-lab (v4:172.18.0.11 v6:fd00::11) 19.4R3 Lipae9AhqueeGhaf4ioPiet8        ready
+kzorba@lab-holonet01:~/WorkingArea/bgp-te-tool$
+#+END_SRC
+
+Peering Manager and NETBOX should also be available using their web interfaces (in my case the server that runs the lab is named =holonet01=)
+
+|------------------+------------------------|
+| Netbox:          | http://holonet01:8000/ |
+| Peering Manager: | http://holonet01:8080/ |
+|------------------+------------------------|
+
+You can login in each using the credentials admin/admin.
+
+** 3. Load data of peering sessions and prefixes
+We then load the data for BGP peerings and prefixes on the sources of truth we initialized in the previous section. This will provide us an initial network state that we can verify using the BGP automation tool plus experiment with in extra examples. The initial state is the one shown in the topology schema.
+
+=labctl.sh= is always our tool for the lab control
+
+#+BEGIN_SRC
+kzorba@lab-holonet01:~/WorkingArea/bgp-te-tool$ ./labctl.sh load-data
+*
+==> Loading data to netbox
+*
+
+[
+  {
+    "id": 1,
+    "url": "http://localhost:8000/api/ipam/rirs/1/",
+    "display": "SIMUL-AFRINIC",
+    "name": "SIMUL-AFRINIC",
+    "slug": "simul-afrinic",
+    "is_private": false,
+    "description": "",
+    "tags": [],
+    "custom_fields": {},
+    "created": "2022-10-17T16:24:51.967112Z",
+    "last_updated": "2022-10-17T16:24:51.967140Z"
+  },
+...
+*
+==> Loading of data to netbox finished
+*
+
+*
+==> Loading data to peering-manager
+*
+                                                          
+[                                                         
+  {                                                        
+    "id": 1,                                           
+    "display": "AS65000 - Local AS",                    
+    "asn": 65000,                                         
+    "name": "Local AS",                                    
+    "comments": "Our local AS",                            
+    "irr_as_set": null,                                   
+    "irr_as_set_peeringdb_sync": true,                  
+    "ipv6_max_prefixes": 0,
+    "ipv6_max_prefixes_peeringdb_sync": false,
+    "ipv4_max_prefixes": 0,
+    "ipv4_max_prefixes_peeringdb_sync": false,
+    "import_routing_policies": [],
+    "export_routing_policies": [],
+    "communities": [],
+    "prefixes": null,
+    "affiliated": true,
+    "tags": []
+  },
+...
+]                                                                      
+*                                                                      
+==> Loading of data to peering-manager finished                        
+*                                                          
+
+kzorba@lab-holonet01:~/WorkingArea/bgp-te-tool$
+#+END_SRC
+
+We can see the data loaded in the tools, via the web interfaces as the following screenshots demonstrate
+
+[[/images/netbox-screenshot-1.jpg]]
+
+[[/images/netbox-screenshot-2.jpg]]
+
+[[/images/peering-manager-screenshot-1.jpg]]
+
+[[/images/peering-manager-screenshot-2.jpg]]
+
+** 4. Salt
+Salt is used as the configuration management / orchestration engine of the tool. It is responsible to get the intended network state from the sources of truth, generate and apply the proper configuration in the routers. The configuration will create the BGP peerings, the relevant policies and the tagged aggregate routes, actually enforcing our intent in the BGP announcements.
+
+Salt requires one master container plus one proxy container for each router that will be manipulated via the tool.
+
+#+BEGIN_SRC
+kzorba@lab-holonet01:~/WorkingArea/bgp-te-tool$ ./labctl.sh start-salt
+==> Starting salt master and proxies...
+Creating salt-master ... done
+Creating proxy-vmx3-lab ... done
+Creating proxy-vmx1-lab ... done
+Creating proxy-vmx2-lab ... done
+kzorba@lab-holonet01:~/WorkingArea/bgp-te-tool$
+#+END_SRC
+
+We then need to login to =salt-master= and accept the proxy minion keys to be able to manipulate the routers
+
+#+BEGIN_SRC
+kzorba@lab-holonet01:~/WorkingArea/bgp-te-tool$ docker exec -ti salt-master /bin/bash
+root@salt-master:/#
+root@salt-master:/# salt-key -L
+Accepted Keys:
+Denied Keys:
+Unaccepted Keys:
+vmx1-lab
+vmx2-lab
+vmx3-lab
+Rejected Keys:
+root@salt-master:/# salt-key -A
+The following keys are going to be accepted:
+Unaccepted Keys:
+vmx1-lab
+vmx2-lab
+vmx3-lab
+Proceed? [n/Y]
+Key for minion vmx1-lab accepted.
+Key for minion vmx2-lab accepted.
+Key for minion vmx3-lab accepted.
+#+END_SRC
+
+We can now do a simple test to verify that salt is properly connected to our routers
+
+#+BEGIN_SRC
+root@salt-master:/# salt '*' net.cli "show system uptime"
+vmx3-lab:
+    ----------
+    comment:
+    out:
+        ----------
+        show system uptime:
+
+            Current time: 2022-10-17 16:49:24 UTC
+            Time Source:  LOCAL CLOCK
+            System booted: 2022-10-17 15:20:12 UTC (01:29:12 ago)
+            Protocols started: 2022-10-17 15:22:31 UTC (01:26:53 ago)
+            Last configured: 2022-10-17 15:22:12 UTC (01:27:12 ago) by root
+             4:49PM  up 1:29, 0 users, load averages: 0.32, 0.37, 0.42
+    result:
+        True
+vmx1-lab:
+    ----------
+    comment:
+    out:
+        ----------
+        show system uptime:
+
+            Current time: 2022-10-17 16:49:23 UTC
+            Time Source:  LOCAL CLOCK
+            System booted: 2022-10-17 15:20:11 UTC (01:29:12 ago)
+            Protocols started: 2022-10-17 15:22:31 UTC (01:26:52 ago)
+            Last configured: 2022-10-17 15:22:11 UTC (01:27:12 ago) by root
+             4:49PM  up 1:29, 0 users, load averages: 0.64, 0.55, 0.46
+    result:
+        True
+vmx2-lab:
+    ----------
+    comment:
+    out:
+        ----------
+        show system uptime:
+
+            Current time: 2022-10-17 16:49:24 UTC
+            Time Source:  LOCAL CLOCK
+            System booted: 2022-10-17 15:20:10 UTC (01:29:14 ago)
+            Protocols started: 2022-10-17 15:22:28 UTC (01:26:56 ago)
+            Last configured: 2022-10-17 15:22:09 UTC (01:27:15 ago) by root
+             4:49PM  up 1:29, 0 users, load averages: 0.51, 0.52, 0.46
+    result:
+        True
+root@salt-master:/#
+#+END_SRC
+
+** 5. BGP Peers
+Before we can demonstrate the tool usage, the final piece missing in the lab environment is the BGP speakers (peers) in our topology. Each BGP speaker is represented as a separate docker container that packages a =gobgp= on a minimal Ubuntu linux system using [[https://github.com/phusion/baseimage-docker][baseimage-docker]].
+
+#+BEGIN_SRC
+kzorba@lab-holonet01:~/WorkingArea/bgp-te-tool$ ./labctl.sh start-peers
+==> Starting BGP peers in topology
+==> Starting simulated external and customer peers...
+Creating peer3_ix-fr ...
+Creating peer1_ix-mf ...
+Creating peer2_ix-fr ...
+Creating peer1_pni-us ...
+Creating transit2-us  ...
+Creating transit_c1-fr ...
+Creating peer3_ix-fr   ... done
+Creating peer1_ix-mf   ... done
+Creating peer2_ix-fr   ... done
+Creating peer1_pni-us  ... done
+Creating transit2-us   ... done
+Creating transit_c1-fr ... done
+Creating transit1-fr   ... done
+Creating peer1_ix-fr   ... done
+Creating peer2_pni-us  ... done
+Creating b2b_c1-fr     ... done
+Creating peer4_ix-fr   ... done
+Creating peer2_ix-mf   ... done
+Creating transit3-mf   ... done
+kzorba@lab-holonet01:~/WorkingArea/bgp-te-tool$
+#+END_SRC
+
+The simulated peers represent transit providers, customers and bilateral peers of our simulated ISP network as shown in the lab topology diagram.
+
+We have a couple of customers attached to vmx1-lab in our topology (b2b_c1-fr represents a business customer in FR and transit_c1-fr represents a transit customer with its own ASN and IP resources). Since vmx1-lab is preconfigured for these peerings we can verify that they are up by connecting on vmx1-lab and issuing the relevant JunOS command:
+
+#+BEGIN_SRC
+user@vmx1-lab> show bgp summary instance NET
+Threading mode: BGP I/O
+Groups: 2 Peers: 4 Down peers: 0
+Table          Tot Paths  Act Paths Suppressed    History Damp State    Pending
+NET.inet.0
+                       6          4          0          0          0          0
+NET.inet6.0
+                       6          4          0          0          0          0
+NET.mdt.0
+                       0          0          0          0          0          0
+Peer                     AS      InPkt     OutPkt    OutQ   Flaps Last Up/Dwn State|#Active/Received/Accepted/Damped...
+192.168.100.116       65400          5          5       0       0        1:35 Establ
+  NET.inet.0: 0/0/0/0
+192.168.100.117  4227132000          5          5       0       0        1:38 Establ
+  NET.inet.0: 0/0/0/0
+fd00:100::116         65400          5          5       0       0        1:34 Establ
+  NET.inet6.0: 0/0/0/0
+fd00:100::117    4227132000          5          5       0       0        1:36 Establ
+  NET.inet6.0: 0/0/0/0
+
+user@vmx1-lab>
+#+END_SRC
+
+=labctl.sh status= should now show a lot of docker containers in our lab topology (30) and everything should be now ready to start experimenting with the bgp-te-tool using our initial network state.
+
+* Tool Usage
+** Connecting to the routers
+The repository contains already the ssh keypairs of two different users that can connect to the vMX routers. One user (salty) is reserved for Salt/NAPALM and is used in the proxy minion configuration. You can connect to each of the lab routers like so:
+
+#+BEGIN_SRC
+kzorba@lab-holonet01:~/WorkingArea/bgp-te-tool$ ssh -i napalm-ssh-keys/lab_id_rsa user@vmx1-lab
+Last login: Tue Oct 18 11:57:31 2022 from 172.18.0.1
+--- JUNOS 19.4R3-S6.1 Kernel 64-bit  JNPR-11.0-20210722.b0da34e0_bui
+user@vmx1-lab>
+
+kzorba@lab-holonet01:~/WorkingArea/bgp-te-tool$ ssh -i napalm-ssh-keys/lab_id_rsa user@vmx2-lab
+Last login: Wed Oct 19 10:39:38 2022 from 172.18.0.1
+--- JUNOS 19.4R3-S6.1 Kernel 64-bit  JNPR-11.0-20210722.b0da34e0_bui
+user@vmx2-lab>
+
+kzorba@lab-holonet01:~/WorkingArea/bgp-te-tool$ ssh -i napalm-ssh-keys/lab_id_rsa user@vmx3-lab
+Last login: Wed Oct 19 10:39:52 2022 from 172.18.0.1
+--- JUNOS 19.4R3-S6.1 Kernel 64-bit  JNPR-11.0-20210722.b0da34e0_bui
+user@vmx3-lab>
+#+END_SRC
+
+After connecting to each router you can issue all JunOS commands. =show configuration= gives the entire configuration in each router. Another useful relevant command is =show bgp summary= or =show bgp summary instance NET= for the simulated Internet peerings.
+
+** Initial state - Announcement status
+We will now apply the initial state of our network. This is the state contained in the sources of truth (BGP peerings plus announcement prefixes). We will need to connect to the salt-master and apply the relevant salt states.
+
+*** 1. Connect to the salt-master
+#+BEGIN_SRC
+kzorba@lab-holonet01:~/WorkingArea/bgp-te-tool$ docker exec -ti salt-master /bin/bash
+root@salt-master:/# salt '*' net.connected
+vmx1-lab:
+    ----------
+    out:
+        True
+vmx3-lab:
+    ----------
+    out:
+        True
+vmx2-lab:
+    ----------
+    out:
+        True
+#+END_SRC
+
+
+
+*** 2. Apply our initial state
+Using salt '*' state.apply *test=true* you can see what is the configuration diff that will be applied to each router without actually applying it. [test=true] can be used in all cases to see what are the changes that will be applied if you do not use it.
+In our case we will apply the initial state as contained in our sources of truth by pushing the configuration to the routers.
+
+#+BEGIN_SRC
+root@salt-master:/# salt '*' state.apply
+vmx2-lab:
+----------
+          ID: Configure BGP announcements
+    Function: netconfig.managed
+      Result: True
+     Comment: Configuration changed!
+     Started: 11:34:47.331954
+    Duration: 4660.921 ms
+     Changes:
+              ----------
+              diff:
+                  [edit groups BGP-ANNOUNCEMENTS routing-instances NET routing-options rib NET.inet.0]
+...
+----------
+          ID: Configure eBGP peerings
+    Function: netconfig.managed        
+      Result: True          
+     Comment: Configuration changed!                                                   
+     Started: 11:34:51.993169                  
+    Duration: 3600.599 ms
+     Changes:   
+              ----------
+              diff:
+                  [edit groups eBGP-PEERINGS routing-instances NET protocols bgp]
+...
+Summary for vmx2-lab
+------------
+Succeeded: 2 (changed=2)                                              
+Failed: 0
+------------                                                                                                        
+Total states run:     2                                                                                          
+Total run time: 8.262s
+vmx3-lab:
+----------
+          ID: Configure BGP announcements
+    Function: netconfig.managed
+      Result: True
+     Comment: Configuration changed!
+     Started: 11:34:47.516339
+    Duration: 4934.331 ms
+     Changes:
+              ----------
+...
+----------                                                                                                  
+          ID: Configure eBGP peerings      
+    Function: netconfig.managed                  
+      Result: True                 
+     Comment: Configuration changed!                                                   
+     Started: 11:34:52.451030                      
+    Duration: 3524.478 ms                 
+     Changes:                                    
+              ----------                                                                                   
+              diff:
+...
+Summary for vmx3-lab                                                                                      
+------------
+Succeeded: 2 (changed=2)
+Failed:    0
+------------
+Total states run:     2
+Total run time:   8.459 s
+vmx1-lab:
+----------
+          ID: Configure BGP announcements
+    Function: netconfig.managed
+      Result: True
+     Comment: Configuration changed!
+     Started: 11:34:47.315340
+    Duration: 4768.935 ms
+     Changes:
+...
+----------                                                                                                     
+          ID: Configure eBGP peerings      
+    Function: netconfig.managed                  
+      Result: True                 
+     Comment: Configuration changed!                                                   
+     Started: 11:34:52.084553                      
+    Duration: 3965.238 ms                 
+     Changes:                                    
+              ----------
+...
+Summary for vmx1-lab                                                                                   
+------------                                                                                                   
+Succeeded: 2 (changed=2)                                                                               
+Failed:    0                                                                                                   
+------------                                                                                                   
+Total states run:     2                                                                                                
+Total run time:   8.734s
+root@salt-master:/#
+#+END_SRC
+
+Many lines of configuration will be pushed on each of the lab routers. This configuration will implement
+
+- the BGP peerings
+- the BGP out-bound policies applied to each peering
+- the aggregate routes with the relevant tagging with large communities that will be our announcements to the third-party ASes.
+
+*** 3. Check the initial state
+All BGP peerings with the third parties should now be established. As an example here are the sessions of vmx1-lab
+
+#+BEGIN_SRC
+user@vmx1-lab> show bgp summary instance NET
+Threading mode: BGP I/O
+Groups: 11 Peers: 13 Down peers: 0
+Table          Tot Paths  Act Paths Suppressed    History Damp State    Pending
+NET.inet.0
+                       6          4          0          0          0          0
+NET.inet6.0
+                       6          4          0          0          0          0
+NET.mdt.0
+                       0          0          0          0          0          0
+Peer                     AS      InPkt     OutPkt    OutQ   Flaps Last Up/Dwn State|#Active/Received/Accepted/Damped...
+192.168.100.110       65100        203        219       0       0     1:40:37 Establ
+  NET.inet.0: 0/0/0/0
+192.168.100.111       65200        203        219       0       0     1:40:42 Establ
+  NET.inet.0: 0/0/0/0
+192.168.100.112       65201        203        219       0       0     1:40:35 Establ
+  NET.inet.0: 0/0/0/0
+192.168.100.113       65202        202        219       0       0     1:40:46 Establ
+  NET.inet.0: 0/0/0/0
+192.168.100.114       65203        203        219       0       0     1:40:38 Establ
+  NET.inet.0: 0/0/0/0
+192.168.100.116       65400        293        316       0       0     2:25:59 Establ
+  NET.inet.0: 0/0/0/0
+192.168.100.117  4227132000        294        318       0       0     2:26:02 Establ
+  NET.inet.0: 0/0/0/0
+fd00:100::110         65100        202        219       0       0     1:40:42 Establ
+  NET.inet6.0: 0/0/0/0
+fd00:100::111         65200        203        219       0       0     1:40:41 Establ
+  NET.inet6.0: 0/0/0/0
+fd00:100::112         65201        203        219       0       0     1:40:47 Establ
+  NET.inet6.0: 0/0/0/0
+fd00:100::113         65202        203        219       0       0     1:40:45 Establ
+  NET.inet6.0: 0/0/0/0
+fd00:100::116         65400        293        316       0       0     2:25:58 Establ
+  NET.inet6.0: 0/0/0/0
+fd00:100::117    4227132000        294        318       0       0     2:26:00 Establ
+  NET.inet6.0: 0/0/0/0
+#+END_SRC
+
+Here is our intended policy per announcement prefix. This is stored in the IPAM section of NETBOX, using large communities as tags in the individual prefixes (and aggregates).
+
+|--------------------+-------------------------------------------+------------------------------|
+| Prefix             | Tagging                                   | Description                  |
+|--------------------+-------------------------------------------+------------------------------|
+| 100.65.0.0/16      | 65000:3:1999 65000:400:250 65000:40:65202 | Lab GP v4 allocation         |
+| 100.75.0.0/16      | 65000:3:1999 65000:400:250 65000:602:663  | Lab MQ v4 allocation         |
+| 100.85.0.0/16      | 65000:3:1999 65000:400:250 65000:602:663  | Lab GF v4 allocation         |
+| 100.95.0.0/16      | 65000:3:1999 65000:400:250                | Lab MF v4 allocation         |
+| 100.105.0.0/16     | 65000:3:1999 65000:400:663 65000:400:840  | Lab FR v4 allocation         |
+| 100.105.0.0/24     | 65000:3:1999 65000:400:663 65000:400:840  | Lab FR Directly attached LAN |
+| 2001:db8:2000::/36 | 65000:3:1999 65000:400:663 65000:400:840  | Lab FR v6 range              |
+| 2001:db8:3000::/36 | 65000:3:1999 65000:400:250                | Lab MF v6 range              |
+| 2001:db8:4000::/36 | 65000:3:1999 65000:400:250 65000:40:65202 | Lab GP v6 range              |
+| 2001:db8:5000::/36 | 65000:3:1999 65000:400:250 65000:602:663  | Lab MQ v6 range              |
+| 2001:db8:6000::/36 | 65000:3:1999 65000:400:250 65000:602:663  | Lab GF v6 range              |
+|--------------------+-------------------------------------------+------------------------------|
+
+The exact community semantics can be seen in [[https://github.com/kzorba/bgp-te-tool/wiki/BGP-communities-reference][BGP communities reference]]. Let us focus on a specific example
+
+100.85.0.0/16, according to its tagging is an announcement that should not be advertised in FR location and should be prepended twice in MF location. By 'location' we mean all peerings in a specific location each router belongs to.
+
+We can verify how this announcement is seen by each peer, verifying that our policy intent is actually implemented.
+
+*Announcements as seen from transit1-fr (FR)*
+
+#+BEGIN_SRC
+kzorba@lab-holonet01:~/WorkingArea/bgp-te-tool$ docker exec -ti transit1-fr /bin/bash -c "gobgp neighbor 192.168.100.10 adj-in"
+   ID  Network              Next Hop             AS_PATH              Age        Attrs
+   0   100.105.0.0/24       192.168.100.10       65000                02:16:43   [{Origin: i}]
+   0   100.105.0.0/16       192.168.100.10       65000                02:16:43   [{Origin: i}]
+#+END_SRC
+
+*Announcements as seen from peer1_ix-fr (FR)*
+
+#+BEGIN_SRC
+kzorba@lab-holonet01:~/WorkingArea/bgp-te-tool$ docker exec -ti peer1_ix-fr /bin/bash -c "gobgp neighbor 192.168.100.10 adj-in"
+   ID  Network              Next Hop             AS_PATH              Age        Attrs
+   0   100.105.0.0/16       192.168.100.10       65000                02:18:16   [{Origin: i}]
+#+END_SRC
+
+*Announcements as seen from transit2-us (US)*
+
+#+BEGIN_SRC
+kzorba@lab-holonet01:~/WorkingArea/bgp-te-tool$ docker exec -ti transit2-us /bin/bash -c "gobgp neighbor 192.168.100.20 adj-in"
+   ID  Network              Next Hop             AS_PATH              Age        Attrs
+   0   100.65.0.0/16        192.168.100.20       65000                02:22:18   [{Origin: i}]
+   0   100.75.0.0/16        192.168.100.20       65000                02:22:18   [{Origin: i}]
+   0   100.85.0.0/16        192.168.100.20       65000                02:22:18   [{Origin: i}]
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   0   100.95.0.0/16        192.168.100.20       65000                02:22:18   [{Origin: i}]
+#+END_SRC
+
+*Announcements as seen from transit3-mf (MF)*
+
+#+BEGIN_SRC
+kzorba@lab-holonet01:~/WorkingArea/bgp-te-tool$ docker exec -ti transit3-mf /bin/bash -c "gobgp neighbor 192.168.100.30 adj-in"
+   ID  Network              Next Hop             AS_PATH              Age        Attrs
+   0   100.65.0.0/16        192.168.100.30       65000                02:24:01   [{Origin: i}]
+   0   100.75.0.0/16        192.168.100.30       65000 65000 65000    02:24:01   [{Origin: i}]
+   0   100.85.0.0/16        192.168.100.30       65000 65000 65000    02:24:01   [{Origin: i}]
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   0   100.95.0.0/16        192.168.100.30       65000                02:24:01   [{Origin: i}]
+#+END_SRC
+
+We can continue like that for all peers in our topology and verify how each prefix is announced to each one of them.
+
+** Example scenaria
+We can experiment with all kinds of policies plus creation / activation / deactivation of individual peerings.
+
+*** 1. Peering Deactivation
+
+As a first example, we deactivate the v4 peering with transit1-fr on peering manager (uncheck the box 'Enabled' in the peering). After that we test the result of the configuration
+
+#+BEGIN_SRC
+root@salt-master:/# salt vmx1-lab state.apply test=true
+vmx1-lab:
+----------
+          ID: Configure BGP announcements
+    Function: netconfig.managed
+      Result: True
+     Comment: Configuration discarded.
+     Started: 14:14:42.471960
+    Duration: 835.812 ms
+     Changes:
+----------
+          ID: Configure eBGP peerings
+    Function: netconfig.managed
+      Result: None
+     Comment: Configuration discarded.
+
+              Configuration diff:
+
+              [edit groups eBGP-PEERINGS routing-instances NET protocols bgp group TRANSIT1]
+              !         inactive: neighbor 192.168.100.110 { ... }
+     Started: 14:14:43.308232
+    Duration: 1424.024 ms
+     Changes:
+
+Summary for vmx1-lab
+------------
+Succeeded: 2 (unchanged=1)
+Failed:    0
+------------
+Total states run:     2
+Total run time:   2.260 s
+#+END_SRC
+
+And apply it
+
+#+BEGIN_SRC
+root@salt-master:/# salt vmx1-lab state.apply
+vmx1-lab:
+----------
+          ID: Configure BGP announcements
+    Function: netconfig.managed
+      Result: True
+     Comment: Already configured.
+     Started: 14:16:49.652625
+    Duration: 1533.001 ms
+     Changes:
+----------
+          ID: Configure eBGP peerings
+    Function: netconfig.managed
+      Result: True
+     Comment: Configuration changed!
+     Started: 14:16:51.185912
+    Duration: 4036.535 ms
+     Changes:
+              ----------
+              diff:
+                  [edit groups eBGP-PEERINGS routing-instances NET protocols bgp group TRANSIT1]
+                  !         inactive: neighbor 192.168.100.110 { ... }
+
+Summary for vmx1-lab
+------------
+Succeeded: 2 (changed=1)
+Failed:    0
+------------
+Total states run:     2
+Total run time:   5.570 s
+#+END_SRC
+
+The peering no longer appears on vmx1-lab
+
+#+BEGIN_SRC
+user@vmx1-lab> show bgp summary instance NET | match 192.168.100.110
+
+user@vmx1-lab>
+#+END_SRC
+
+*** 2. Change announcement policy of a prefix
+
+In this example we will change the announcement policy of the v6 prefix =2001:db8:6000::/36=.
+Instead of prepending x2 in MF we would like to completely supress the announcement to MF.
+
+|------------------------------------------+------------------------------------------|
+| Original tags                            | New tags                                 |
+|------------------------------------------+------------------------------------------|
+| 65000:3:1999 65000:400:250 65000:602:663 | 65000:3:1999 65000:400:250 65000:400:663 |
+|------------------------------------------+------------------------------------------|
+
+We make the tagging change on the prefix in NETBOX. Here is the configuration change applied via salt:
+
+#+BEGIN_SRC
+root@salt-master:/# salt '*' state.apply
+vmx3-lab:
+----------
+          ID: Configure BGP announcements
+    Function: netconfig.managed
+      Result: True
+     Comment: Configuration changed!
+     Started: 14:32:34.705790
+    Duration: 3252.189 ms
+     Changes:
+              ----------
+              diff:
+                  [edit groups BGP-ANNOUNCEMENTS routing-instances NET routing-options rib NET.inet6.0 static route 2001:db8:6000::/36]
+                  -        community [ large:65000:3:1999 large:65000:400:250 large:65000:602:663 ];
+                  +        community [ large:65000:3:1999 large:65000:400:250 large:65000:400:663 ];
+----------
+          ID: Configure eBGP peerings
+    Function: netconfig.managed
+      Result: True
+     Comment: Already configured.
+     Started: 14:32:37.958276
+    Duration: 1067.757 ms
+     Changes:
+
+Summary for vmx3-lab
+------------
+Succeeded: 2 (changed=1)
+Failed:    0
+------------
+Total states run:     2
+Total run time:   4.320 s
+vmx2-lab:
+----------
+          ID: Configure BGP announcements
+    Function: netconfig.managed
+      Result: True
+     Comment: Configuration changed!
+     Started: 14:32:34.948551
+    Duration: 3210.895 ms
+     Changes:
+              ----------
+              diff:
+                  [edit groups BGP-ANNOUNCEMENTS routing-instances NET routing-options rib NET.inet6.0 static route 2001:db8:6000::/36]
+                  -        community [ large:65000:3:1999 large:65000:400:250 large:65000:602:663 ];
+                  +        community [ large:65000:3:1999 large:65000:400:250 large:65000:400:663 ];
+----------
+          ID: Configure eBGP peerings
+    Function: netconfig.managed
+      Result: True
+     Comment: Already configured.
+     Started: 14:32:38.159786
+    Duration: 1202.503 ms
+     Changes:
+
+Summary for vmx2-lab
+------------
+Succeeded: 2 (changed=1)
+Failed:    0
+------------
+Total states run:     2
+Total run time:   4.413 s
+vmx1-lab:
+----------
+          ID: Configure BGP announcements
+    Function: netconfig.managed
+      Result: True
+     Comment: Configuration changed!
+     Started: 14:32:34.729289
+    Duration: 3239.703 ms
+     Changes:
+              ----------
+              diff:
+                  [edit groups BGP-ANNOUNCEMENTS routing-instances NET routing-options rib NET.inet6.0 static route 2001:db8:6000::/36]
+                  -        community [ large:65000:3:1999 large:65000:400:250 large:65000:602:663 ];
+                  +        community [ large:65000:3:1999 large:65000:400:250 large:65000:400:663 ];
+----------
+          ID: Configure eBGP peerings
+    Function: netconfig.managed
+      Result: True
+     Comment: Already configured.
+     Started: 14:32:37.969331
+    Duration: 1442.029 ms
+     Changes:
+
+Summary for vmx1-lab
+------------
+Succeeded: 2 (changed=1)
+Failed:    0
+------------
+Total states run:     2
+Total run time:   4.682 s
+#+END_SRC
+
+Now we can verify that the prefix no longer appears in announcements to MF:
+
+#+BEGIN_SRC
+kzorba@lab-holonet01:~/WorkingArea/bgp-te-tool$ docker exec -ti transit3-mf /bin/bash -c "gobgp neighbor fd00:100::30 adj-in"
+   ID  Network              Next Hop             AS_PATH              Age        Attrs
+   0   2001:db8:3000::/36   fd00:100::30         65000                03:02:14   [{Origin: i}]
+   0   2001:db8:4000::/36   fd00:100::30         65000                03:02:14   [{Origin: i}]
+   0   2001:db8:5000::/36   fd00:100::30         65000 65000 65000    03:02:14   [{Origin: i}]
+
+kzorba@lab-holonet01:~/WorkingArea/bgp-te-tool$ docker exec -ti peer1_ix-mf /bin/bash -c "gobgp neighbor fd00:100::30 adj-in"
+   ID  Network              Next Hop             AS_PATH              Age        Attrs
+   0   2001:db8:3000::/36   fd00:100::30         65000                03:04:01   [{Origin: i}]
+   0   2001:db8:5000::/36   fd00:100::30         65000 65000 65000    03:04:01   [{Origin: i}]
+#+END_SRC
+
+If we put the tagging back as it was and re-apply the state via salt, we get the following announcement behavior:
+
+#+BEGIN_SRC
+kzorba@lab-holonet01:~/WorkingArea/bgp-te-tool$ docker exec -ti transit3-mf /bin/bash -c "gobgp neighbor fd00:100::30 adj-in"
+   ID  Network              Next Hop             AS_PATH              Age        Attrs
+   0   2001:db8:3000::/36   fd00:100::30         65000                03:07:53   [{Origin: i}]
+   0   2001:db8:4000::/36   fd00:100::30         65000                03:07:53   [{Origin: i}]
+   0   2001:db8:5000::/36   fd00:100::30         65000 65000 65000    03:07:53   [{Origin: i}]
+   0   2001:db8:6000::/36   fd00:100::30         65000 65000 65000    00:00:53   [{Origin: i}]
+
+kzorba@lab-holonet01:~/WorkingArea/bgp-te-tool$ docker exec -ti peer1_ix-mf /bin/bash -c "gobgp neighbor fd00:100::30 adj-in"
+   ID  Network              Next Hop             AS_PATH              Age        Attrs
+   0   2001:db8:3000::/36   fd00:100::30         65000                03:08:10   [{Origin: i}]
+   0   2001:db8:5000::/36   fd00:100::30         65000 65000 65000    03:08:10   [{Origin: i}]
+   0   2001:db8:6000::/36   fd00:100::30         65000 65000 65000    00:01:06   [{Origin: i}]
+#+END_SRC
+
+Feel free to experiment with any other scenario in the LAB.
+
+
+* Stop the LAB
+We can shutdown the entire lab cleaning up all its resources using the =labctl.sh= script. This terminates all docker containers used in the environment, removes the docker networks and cleans up the local volumes created that store data for netbox and peering manager.
+
+#+BEGIN_SRC
+kzorba@lab-holonet01:~/WorkingArea/bgp-te-tool$ ./labctl.sh stop
+==> Shutting the lab down...
+Stopping proxy-vmx2-lab ... done
+Stopping proxy-vmx1-lab ... done
+Stopping proxy-vmx3-lab ... done
+Stopping salt-master    ... done
+Stopping b2b_c1-fr      ... done
+Stopping peer3_ix-fr    ... done
+Stopping peer2_ix-mf    ... done
+Stopping transit3-mf    ... done
+Stopping transit1-fr    ... done
+Stopping transit_c1-fr  ... done
+Stopping transit2-us    ... done
+Stopping peer1_pni-us   ... done
+Stopping peer1_ix-mf    ... done
+Stopping peer4_ix-fr    ... done
+Stopping peer1_ix-fr    ... done
+Stopping peer2_pni-us   ... done
+Stopping peer2_ix-fr    ... done
+Stopping vmx2-lab       ... done
+Stopping vmx1-lab       ... done
+Stopping vmx3-lab       ... done
+Removing proxy-vmx2-lab ... done
+Removing proxy-vmx1-lab ... done
+Removing proxy-vmx3-lab ... done
+Removing salt-master    ... done
+Removing b2b_c1-fr      ... done
+Removing peer3_ix-fr    ... done
+Removing peer2_ix-mf    ... done
+Removing transit3-mf    ... done
+Removing transit1-fr    ... done
+Removing transit_c1-fr  ... done
+Removing transit2-us    ... done
+Removing peer1_pni-us   ... done
+Removing peer1_ix-mf    ... done
+Removing peer4_ix-fr    ... done
+Removing peer1_ix-fr    ... done
+Removing peer2_pni-us   ... done
+Removing peer2_ix-fr    ... done
+Removing vmx2-lab       ... done
+Removing vmx1-lab       ... done
+Removing vmx3-lab       ... done
+Removing network 000_management
+Removing network 001_peerings
+Removing network 002_vnet1-p2p
+Removing network 004_vnet3-p2p
+Removing network 003_vnet2-p2p
+==> Stopping netbox...
+Stopping netbox-docker_netbox_1              ... done
+Stopping netbox-docker_netbox-worker_1       ... done
+Stopping netbox-docker_netbox-housekeeping_1 ... done
+Stopping netbox-docker_redis_1               ... done
+Stopping netbox-docker_postgres_1            ... done
+Stopping netbox-docker_redis-cache_1         ... done
+Removing netbox-docker_netbox_1              ... done
+Removing netbox-docker_netbox-worker_1       ... done
+Removing netbox-docker_netbox-housekeeping_1 ... done
+Removing netbox-docker_redis_1               ... done
+Removing netbox-docker_postgres_1            ... done
+Removing netbox-docker_redis-cache_1         ... done
+Removing network netbox-docker_default
+==> Stopping peering-manager...
+Stopping peering-manager-docker_peering-manager_1        ... done
+Stopping peering-manager-docker_peering-manager-worker_1 ... done
+Stopping peering-manager-docker_postgres_1               ... done
+Stopping peering-manager-docker_redis_1                  ... done
+Removing peering-manager-docker_peering-manager_1        ... done
+Removing peering-manager-docker_peering-manager-worker_1 ... done
+Removing peering-manager-docker_postgres_1               ... done
+Removing peering-manager-docker_redis_1                  ... done
+Removing network peering-manager-docker_default
+==> Cleaning up local volumes...
+Deleted Volumes:
+d01f460e71e3f5fe9bb05268d7c7a32487d8601f14e53458b146c85c46189ac4
+95420380cfd242d495761d9e205fcb43d69475ee6a6381eedd7a4e921a23387d
+peering-manager-docker_peering-manager-data
+peering-manager-docker_peering-manager-redis
+netbox-docker_netbox-media-files
+netbox-docker_netbox-postgres-data
+netbox-docker_netbox-redis-data
+
+Total reclaimed space: 157.1MB
+==> Done
+kzorba@lab-holonet01:~/WorkingArea/bgp-te-tool$
+#+END_SRC
+
+=labctl.sh status= should show a clean picture
+
+#+BEGIN_SRC
+kzorba@lab-holonet01:~/WorkingArea/bgp-te-tool$ ./labctl.sh status
+CONTAINER ID        IMAGE               COMMAND             CREATED             STATUS              PORTS               NAMES
+kzorba@lab-holonet01:~/WorkingArea/bgp-te-tool$
+#+END_SRC
